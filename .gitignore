@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+# Generated builds and packages
+build/
+*.deb
+*.apk
+*.aab
+.gradle/
+local.properties
+# Local credentials, Android signing keys and runtime pairing state
+.env
+*.jks
+*.keystore
+*.pem
+devices.json
+window.json
+# Editor and system files
+.idea/
+.vscode/
+.DS_Store
+
+# The first GitHub import includes one prebuilt desktop package.
+!packages/*.deb
