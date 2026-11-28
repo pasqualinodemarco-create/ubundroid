@@ -21,6 +21,3 @@ window.json
 .idea/
 .vscode/
 .DS_Store
-
-# The first GitHub import includes one prebuilt desktop package.
-!packages/*.deb

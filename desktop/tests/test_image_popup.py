@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from PIL import Image
 import ubundroid
-from ubundroid import show_image_popup, image_gallery_paths, ImageGallery, read_phone_image
+from ubundroid import show_image_popup, ImageGallery, read_phone_image
 from test_file_workspace import Variable
 
 class ImagePopupTests(unittest.TestCase):
@@ -127,8 +127,7 @@ class ImagePopupTests(unittest.TestCase):
             viewer.escape();popup.destroy.assert_called_once()
 
     def test_gallery_snapshot_and_edges(self):
-        paths=image_gallery_paths([('d','album.jpg'),('f','z.JPG'),('f','a.png'),('f','x.mp3'),('f','raw.heic')],'/sdcard/Fotografie')
-        self.assertEqual(paths,['/sdcard/Fotografie/z.JPG','/sdcard/Fotografie/a.png'])
+        paths=['/sdcard/Fotografie/z.JPG','/sdcard/Fotografie/a.png']
         gallery=ImageGallery(paths,paths[1])
         paths.clear()
         self.assertEqual(len(gallery.paths),2)

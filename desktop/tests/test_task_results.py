@@ -9,7 +9,7 @@ class TaskResultsTests(unittest.TestCase):
         for result in [('ready',('192.0.2.119:42599','List of devices attached')), [{'address':'192.0.2.119:41931'}], {'guid':'adb-phone'}, []]:
             with self.subTest(result=result):
                 events=queue.Queue();callback=Mock();events.put((True,result,callback))
-                app=SimpleNamespace(events=events,busy=True,progress=Mock(),info_button=Mock(),status=Mock(),log=Mock(),update_connection_ui=Mock(),after=Mock(),poll=Mock(),report_callback_exception=Mock())
+                app=SimpleNamespace(events=events,busy=True,progress=Mock(),cancel_button=Mock(),info_button=Mock(),status=Mock(),log=Mock(),update_connection_ui=Mock(),after=Mock(),poll=Mock(),report_callback_exception=Mock())
                 App.poll(app)
                 callback.assert_called_once_with(result)
                 self.assertIs(callback.call_args.args[0],result)
@@ -20,6 +20,6 @@ class TaskResultsTests(unittest.TestCase):
 
     def test_text_output_is_preserved(self):
         events=queue.Queue();events.put((True,'connected to 192.0.2.119:42599',None))
-        app=SimpleNamespace(events=events,busy=True,progress=Mock(),info_button=Mock(),status=Mock(),log=Mock(),update_connection_ui=Mock(),after=Mock(),poll=Mock())
+        app=SimpleNamespace(events=events,busy=True,progress=Mock(),cancel_button=Mock(),info_button=Mock(),status=Mock(),log=Mock(),update_connection_ui=Mock(),after=Mock(),poll=Mock())
         App.poll(app)
         app.log.insert.assert_called_once_with('end','connected to 192.0.2.119:42599\n\n')

@@ -17,15 +17,14 @@ class PreviewFlowTests(unittest.TestCase):
         path = '/sdcard/DCIM/Camera/foto.jpg'
         loaded = Mock()
         app = SimpleNamespace(busy=False)
-        def task(label, work, callback, on_error=None):
+        def task(label, work, callback, on_error=None, quiet=False):
             callback(work())
         app.task = task
         tree = Mock(); tree.selection.return_value = ('1',)
         env = {'embedded': False, 'self': app, 'serial': 'TESTDEVICE001', 'dialog': Mock(), 'state': {'generation': 2, 'loaded': True},
                'selected_path': lambda: path, 'selected': lambda: ('f', 'foto.jpg'),
                'tree': tree, 'current': Mock(get=Mock(return_value='/sdcard/DCIM/Camera')), 'posixpath': ubundroid.posixpath, 'shlex': ubundroid.shlex,
-               'PREVIEW_EXTENSIONS': ubundroid.PREVIEW_EXTENSIONS, 'os': ubundroid.os, 'tempfile': tempfile, 'run': Mock(side_effect=['1234', 'copied']),
-               'load_preview': Mock(return_value=loaded), 'preview_state': {},
+               'PREVIEW_EXTENSIONS': ubundroid.PREVIEW_EXTENSIONS, 'os': ubundroid.os, 'tempfile': tempfile, 'read_phone_image': Mock(return_value=loaded), 'preview_state': {},
                'preview_note': Mock(), 'zoom_slider': Mock(), 'fit_button': Mock(),
                'popup_button': Mock(), 'canvas': Mock(), 'zoom': Mock(), 'draw_preview': Mock()}
         self.function('preview', env)()
@@ -33,7 +32,7 @@ class PreviewFlowTests(unittest.TestCase):
         env['zoom_slider'].configure.assert_called_with(state='normal')
         env['fit_button'].configure.assert_called_with(state='normal')
         env['draw_preview'].assert_called_once()
-        self.assertEqual(env['run'].call_count, 2)
+        env['read_phone_image'].assert_called_once_with('TESTDEVICE001', path)
     def test_busy_click_reports_wait(self):
         env = {'self': SimpleNamespace(busy=True), 'dialog': Mock(), 'state': {'loaded': True}, 'preview_note': Mock()}
         self.function('preview', env)()

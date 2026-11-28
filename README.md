@@ -3,17 +3,18 @@
 Interfaccia desktop italiana per collegare uno smartphone Android a Ubuntu.
 Progetto di **Pasqualino De Marco**.
 
-**Desktop: 0.1.0-beta31.** Compatibilità prevista con Ubuntu 24.04 e 26.04.
-Versione beta: le nuove funzioni multimediali devono ancora essere confermate su hardware reale.
+**Desktop: 0.1.0-beta32.** Compatibilità prevista con Ubuntu 24.04 e 26.04.
+Versione beta: le funzioni multimediali devono ancora essere confermate su hardware reale.
 
 ## Funzioni desktop
 
 - Collegamento USB e Wi-Fi tramite ADB, con procedura guidata per l’associazione wireless.
 - Informazioni del telefono e batteria.
 - File manager della memoria condivisa: download, invio, rinomina, spostamento, cartelle e cancellazione con conferma.
+- Trasferimenti con avanzamento e pulsante Annulla.
 - Selezione multipla, filtri per nome, tipo e data, calendario e ordinamento.
 - Visualizzatore con zoom, galleria e presentazione immagini.
-- Riproduzione audio/video integrata tramite GStreamer, dopo copia del file sul PC.
+- Riproduzione audio/video integrata tramite GStreamer, dopo copia del file sul PC (la copia viene eliminata alla chiusura).
 - Apertura dei documenti con le applicazioni associate su Ubuntu.
 - Controllo dello schermo tramite scrcpy opzionale.
 - Associazione e trasferimenti Bluetooth tramite Blueman.
@@ -23,12 +24,11 @@ Il programma accede ai contenuti locali autorizzati da Android, non alla libreri
 
 ## Installazione
 
-Scarica [ubundroid_0.1.0-beta31_all.deb](packages/ubundroid_0.1.0-beta31_all.deb) dalla cartella `packages` (apri il file e usa Download raw file).
-La prima importazione include il pacchetto nel repository; una futura Release potrà distribuirlo come allegato.
-Chiudi un’eventuale istanza precedente e, dalla cartella del pacchetto, esegui:
+Scarica `ubundroid_<versione>_all.deb` e `SHA256SUMS` dalla pagina [Releases](../../releases) e, dalla cartella del file, esegui:
 
 ```bash
-sudo apt install ./ubundroid_0.1.0-beta31_all.deb
+sha256sum -c SHA256SUMS --ignore-missing
+sudo apt install ./ubundroid_0.1.0-beta32_all.deb
 ubundroid
 ```
 
@@ -40,11 +40,11 @@ Per USB abilita Debug USB sul telefono e autorizza il computer; per Wi-Fi segui 
 | Cartella | Contenuto |
 | --- | --- |
 | `desktop/` | Applicazione Ubuntu, icone, test e costruzione del pacchetto `.deb` |
-| `companion/android/` | Sorgenti del prototipo Android 0.2.0-dev1 |
-| `companion/desktop/` | Servizio sperimentale per l’associazione con l’app Android |
-| `companion/tests/` | Test HTTPS dell’associazione sperimentale |
 | `docs/` | Note della Release e istruzioni per pubblicarla |
-| `packages/` | Pacchetto desktop precompilato beta31 e checksum SHA-256 |
+| `.github/workflows/` | Controllo automatico (test e costruzione del pacchetto) |
+
+Il prototipo di app Android per l’associazione senza ADB è stato archiviato nel branch
+[`archive/companion-android`](../../tree/archive/companion-android): non è integrato né verificato.
 
 ## Compilare il desktop
 
@@ -58,37 +58,22 @@ sh build.sh
 ```
 
 Il pacchetto viene generato nella radice del repository.
-Le dipendenze d’esecuzione complete sono dichiarate in `desktop/build.sh`.
+Le dipendenze d’esecuzione complete sono dichiarate in `desktop/build.sh`; la versione si cambia solo in `desktop/ubundroid.py`.
 Ulteriori dettagli e cronologia: [documentazione desktop](desktop/README.md).
-
-## App Android sperimentale
-
-Il prototipo prepara un’associazione cifrata sulla rete locale senza ADB. Non è integrato nella beta31.
-**Non è disponibile un APK compilato e verificato.** I sorgenti Android non sono stati provati sul telefono.
-Il prototipo non espone ancora funzioni di gestione file o controllo schermo.
-
-Requisiti di compilazione: Android SDK35, JDK17, Gradle8.11.1 e Android Gradle Plugin8.9.2.
-Il Gradle Wrapper non è incluso. Istruzioni: [companion/README.md](companion/README.md).
-
-Per i test del servizio PC, con `python3-cryptography` installato:
-
-```bash
-cd companion
-python3 -m unittest discover -s tests -q
-```
 
 ## Stato delle verifiche
 
-La suite desktop comprende 131 test automatici; il servizio companion ha 10 test HTTPS.
+La suite desktop comprende 147 test automatici, eseguiti anche su GitHub Actions.
 Molti test UI e multimediali usano componenti simulati: il loro superamento non certifica riproduzione audio/video,
 interfaccia grafica o compatibilità hardware sulle due versioni Ubuntu.
 Le prove precedenti del progetto sono state svolte con Motorola moto g84 5G, Android15.
+Le novità della beta32 (annullamento e avanzamento dei trasferimenti) sono verificate con test e con un adb simulato, non ancora sul telefono.
 
 ## Contribuire
 
 Per segnalare un problema indica versione UBUNDROID, versione Ubuntu, collegamento usato e passaggi per riprodurlo.
 Prima di allegare log rimuovi codici di associazione e informazioni personali.
-Per modifiche al codice esegui i test della componente interessata e descrivi la verifica nella pull request.
+Per modifiche al codice esegui i test e descrivi la verifica nella pull request.
 
 ## Licenza
 

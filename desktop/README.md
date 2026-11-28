@@ -1,4 +1,4 @@
-# UBUNDROID — 0.1.0-beta31
+# UBUNDROID — 0.1.0-beta32
 
 Interfaccia italiana per collegare uno smartphone Android al desktop Ubuntu.
 Compatibilità progettata per Ubuntu 24.04 e 26.04; pacchetto indipendente
@@ -10,7 +10,7 @@ Apri il terminale nella cartella contenente il pacchetto:
 
 ```sh
 sudo apt update
-sudo apt install ./ubundroid_0.1.0-beta31_all.deb
+sudo apt install ./ubundroid_0.1.0-beta32_all.deb
 ubundroid
 ```
 
@@ -23,14 +23,19 @@ Per disinstallarlo: `sudo apt remove ubundroid`.
 
 - **USB:** abilita Debug USB nelle Opzioni sviluppatore, collega un cavo dati,
   sblocca il telefono e autorizza il PC. Aggiorna e seleziona il dispositivo.
-- **Wi-Fi, Android 11+:** stessa rete, Debug wireless. Inserisci IP e porta di
-  associazione e codice a sei cifre; poi IP e porta di connessione, generalmente
-  diversi da quelli dell'associazione. Nessuna apertura automatica della porta
+- **Wi-Fi, Android 11+:** stessa rete, Debug wireless. La procedura guidata
+  (scheda Wi-Fi) cerca il telefono in rete; se non lo trova puoi inserire a mano
+  IP e porta di associazione con il codice a sei cifre, poi IP e porta di
+  connessione, generalmente diversi. Nessuna apertura automatica della porta
   ADB non autenticata per telefoni vecchi.
 - **Informazioni:** modello, produttore, versione Android e stato batteria.
-- **File USB/Wi-Fi:** invia un file a una cartella esistente in `/sdcard/`;
-  ricevi un file o una cartella dalla memoria condivisa. Foto: `/sdcard/DCIM/`.
-  Per inviare usa `/sdcard/Download/`. Gestione dal browser: creazione, rinomina, spostamento e cancellazione definitiva con conferma.
+- **File USB/Wi-Fi:** la scheda File mostra la memoria condivisa (`/sdcard/`).
+  *Invia al telefono* e *Scarica sul PC* copiano file e cartelle con avanzamento
+  e pulsante *Annulla*; una copia interrotta viene rimossa se non esisteva già.
+  Creazione cartelle, rinomina, spostamento e cancellazione definitiva con conferma.
+  Anteprima, galleria e riproduzione audio/video integrata; le copie temporanee
+  sul PC (`~/.cache/ubundroid/opened`) vengono eliminate alla chiusura.
+  L'anteprima di HEIC/HEIF è facoltativa: serve il modulo Python `pillow-heif`.
 - **Schermo:** il pulsante apre scrcpy in una finestra esterna, con controllo
   mouse e tastiera. Serve installare scrcpy separatamente e averlo nel PATH.
   Guida ufficiale: https://github.com/Genymobile/scrcpy/blob/master/doc/linux.md
@@ -43,8 +48,8 @@ Per disinstallarlo: `sudo apt remove ubundroid`.
   Richiede un adattatore Bluetooth funzionante e supporto OBEX sul telefono.
   Non fornisce controllo schermo, ADB o esplorazione della memoria via Bluetooth.
 
-Le operazioni girano fuori dal thread grafico. Durante un trasferimento o una
-finestra esterna aperta, termina l'operazione prima di avviarne un'altra.
+Le operazioni girano fuori dal thread grafico. Durante un trasferimento
+termina o annulla l'operazione prima di avviarne un'altra.
 Non chiudere l'app durante una copia. Limite trasferimenti: un'ora.
 Notifiche, SMS, chiamate e sincronizzazione automatica non sono inclusi.
 
@@ -65,6 +70,19 @@ https://github.com/Genymobile/scrcpy
 https://github.com/blueman-project/blueman
 
 Licenza MIT per questo progetto; ADB, Blueman e scrcpy mantengono le loro licenze.
+
+## Novità beta32
+
+- Download, invio e copie per aprire o riprodurre un file mostrano l'avanzamento
+  e si possono annullare; le copie interrotte vengono rimosse se non esistevano già.
+- Le copie temporanee sul PC sono eliminate alla chiusura (e quelle vecchie di
+  oltre un giorno all'avvio).
+- Gli errori di anteprima e lettura cartella restano nella riga di stato, senza
+  finestra modale; un errore non sovrascrive più le informazioni del telefono.
+- Anteprima HEIC/HEIF se è installato `pillow-heif` (facoltativo).
+- Rimossi il pannello Wi-Fi «Configurazione manuale» (la procedura guidata ha
+  già l'inserimento manuale) e codice non più raggiungibile.
+- `build.sh` legge la versione da `ubundroid.py`.
 
 ## Correzioni beta 4
 
