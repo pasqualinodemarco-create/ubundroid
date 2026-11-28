@@ -3,6 +3,9 @@
 Interfaccia desktop italiana per collegare uno smartphone Android a Ubuntu.
 Progetto di **Pasqualino De Marco**.
 
+> Software personale, pubblicato su GitHub così com’è: senza garanzie e senza assistenza.
+> Puoi usarlo, studiarlo e adattarlo secondo la licenza MIT.
+
 **Desktop: 0.1.0-beta32.** Compatibilità prevista con Ubuntu 24.04 e 26.04.
 Versione beta: le funzioni multimediali devono ancora essere confermate su hardware reale.
 
