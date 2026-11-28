@@ -14,13 +14,20 @@ import shlex
 import shutil
 import subprocess
 import threading
+import time
 import webbrowser
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 import tkinter.font as tkfont
 from PIL import Image, ImageOps, ImageTk
+try:  # Facoltativo: con python3-pillow-heif anche le foto HEIC/HEIF hanno l'anteprima.
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+    HEIF_SUPPORTED = True
+except Exception:
+    HEIF_SUPPORTED = False
 
-VERSION = '0.1.0-beta31'
+VERSION = '0.1.0-beta32'
 
 FILE_CATEGORIES = {
     'Immagini': {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.heic', '.heif', '.avif', '.tif', '.tiff', '.svg', '.dng', '.raw'},
@@ -152,11 +159,8 @@ def filter_file_entries(entries, category='Tutti', query='', extensions='', hidd
     return folders + files
 
 PREVIEW_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff', '.ico', '.ppm', '.pgm', '.pbm'}
-
-def image_gallery_paths(entries, folder):
-    """Snapshot visible images in the file list's current filtered order."""
-    return [posixpath.join(folder, name) for kind, name in entries
-            if kind == 'f' and posixpath.splitext(name)[1].lower() in PREVIEW_EXTENSIONS]
+if HEIF_SUPPORTED:
+    PREVIEW_EXTENSIONS |= {'.heic', '.heif'}
 
 def read_phone_image(serial, path):
     path = remote_path(path)
@@ -187,7 +191,40 @@ def delete_phone_file(serial, path):
     run(['adb', '-s', serial, 'shell', command], timeout=30)
     return path
 
-def cache_phone_file(serial, path):
+OPENED_COPIES = set()
+
+def opened_cache_root():
+    return os.path.join(os.environ.get('XDG_CACHE_HOME', os.path.expanduser('~/.cache')), 'ubundroid', 'opened')
+
+def clean_opened_cache(older_than=None):
+    """Remove PC copies made to open or play phone files.
+
+    Without older_than only this session's copies are removed; otherwise every copy
+    older than that many seconds, which also clears leftovers of a crashed session."""
+    root = opened_cache_root()
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return 0
+    removed = 0
+    now = datetime.now().timestamp()
+    for name in names:
+        directory = os.path.join(root, name)
+        if os.path.islink(directory) or not os.path.isdir(directory):
+            continue
+        if older_than is None and directory not in OPENED_COPIES:
+            continue
+        try:
+            if older_than is not None and now - os.path.getmtime(directory) < older_than:
+                continue
+        except OSError:
+            continue
+        shutil.rmtree(directory, ignore_errors=True)
+        OPENED_COPIES.discard(directory)
+        removed += 1
+    return removed
+
+def cache_phone_file(serial, path, cancel=None, progress=None):
     path = remote_path(path)
     name = posixpath.basename(path)
     if path == '/sdcard':
@@ -195,24 +232,30 @@ def cache_phone_file(serial, path):
     size = run(['adb', '-s', serial, 'shell', shlex.join(['stat', '-c', '%s', path])], timeout=10)
     if not size.isdigit():
         raise RuntimeError('Dimensione del file non leggibile.')
-    cache = os.path.join(os.environ.get('XDG_CACHE_HOME', os.path.expanduser('~/.cache')), 'ubundroid', 'opened')
+    cache = opened_cache_root()
     os.makedirs(cache, mode=0o700, exist_ok=True)
     if int(size) + 10 * 1024 * 1024 > shutil.disk_usage(cache).free:
         raise RuntimeError('Spazio insufficiente sul PC per aprire una copia di questo file.')
     directory = tempfile.mkdtemp(prefix='file-', dir=cache)
+    OPENED_COPIES.add(directory)
     local = os.path.join(directory, name)
     try:
-        run(['adb', '-s', serial, 'pull', path, local], timeout=3600)
+        if cancel is None:
+            run(['adb', '-s', serial, 'pull', path, local], timeout=3600)
+        else:
+            tick = (lambda: progress(progress_text('Copia sul PC', 1, 1, name, local_size(local), int(size)))) if progress else None
+            run_cancellable(['adb', '-s', serial, 'pull', path, local], cancel, on_tick=tick)
     except Exception:
         shutil.rmtree(directory, ignore_errors=True)
+        OPENED_COPIES.discard(directory)
         raise
     os.chmod(local, 0o600)
     return local
 
-def open_phone_file(serial, path):
+def open_phone_file(serial, path, cancel=None, progress=None):
     if not shutil.which('xdg-open'):
         raise RuntimeError('Manca xdg-open: installa il pacchetto xdg-utils.')
-    local = cache_phone_file(serial, path)
+    local = cache_phone_file(serial, path, cancel, progress)
     try:
         process = subprocess.Popen(['xdg-open', local], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         try:
@@ -585,7 +628,7 @@ class ImageViewer:
             if self.gallery.active:
                 self.operations.put((action, path, None, str(error)))
         if self.task_runner:
-            self.task_runner('Eliminazione file' if action == 'delete' else 'Preparazione riproduzione' if action == 'play' else 'Apertura file sul PC', work, completed, on_error=failed)
+            self.task_runner('Eliminazione file' if action == 'delete' else 'Preparazione riproduzione' if action == 'play' else 'Apertura file sul PC', work, completed, on_error=failed, cancellable=action != 'delete')
         else:
             def perform():
                 try:
@@ -1045,12 +1088,91 @@ def run(argv, timeout=45, input_text=None, raw=False):
         raise RuntimeError(output or f'Comando terminato con codice {result.returncode}')
     return result.stdout if raw else output
 
+class Cancelled(RuntimeError):
+    """The user stopped a transfer with Annulla."""
+
+def run_cancellable(argv, cancel, timeout=3600, on_tick=None, interval=0.7):
+    """Like run(), but the UI thread can stop the process by setting `cancel`."""
+    if not shutil.which(argv[0]):
+        raise RuntimeError(f'{argv[0]} non installato. Consulta la guida nella scheda Aiuto.')
+    process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            output, _ = process.communicate(timeout=interval)
+            break
+        except subprocess.TimeoutExpired:
+            stop = None
+            if cancel.is_set():
+                stop = Cancelled('Operazione annullata.')
+            elif time.monotonic() > deadline:
+                stop = RuntimeError(f'Il telefono non ha risposto entro {timeout} secondi. Verifica il collegamento e riprova.')
+            if stop is not None:
+                process.terminate()
+                try:
+                    process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+                raise stop from None
+            if on_tick:
+                on_tick()
+    output = (output or '').strip()
+    if process.returncode:
+        raise RuntimeError(output or f'Comando terminato con codice {process.returncode}')
+    return output
+
+def format_bytes(count):
+    value = float(max(0, count))
+    for unit in ('B', 'KB', 'MB', 'GB'):
+        if value < 1024 or unit == 'GB':
+            return (f'{value:.0f} {unit}' if unit == 'B' else f'{value:.1f} {unit}'.replace('.', ','))
+        value /= 1024
+
+def progress_text(label, position, count, name, done, total=None):
+    text = f'{label} {position}/{count}: {name} — {format_bytes(done)}'
+    if total:
+        text += f' di {format_bytes(total)} ({min(100, int(done * 100 / total))}%)'
+    return text + ' · premi Annulla per fermare'
+
+def local_size(path):
+    try:
+        if os.path.isfile(path):
+            return os.path.getsize(path)
+        if os.path.isdir(path) and not os.path.islink(path):
+            return sum(os.path.getsize(os.path.join(folder, name)) for folder, _, names in os.walk(path) for name in names
+                       if os.path.isfile(os.path.join(folder, name)))
+    except OSError:
+        pass
+    return 0
+
+def remove_local(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+def remote_file_size(serial, path):
+    """Size of a regular file on the phone, or None for folders and unreadable items."""
+    quoted = shlex.quote(remote_path(path))
+    try:
+        size = run(['adb', '-s', serial, 'shell', f'if test -f {quoted}; then stat -c %s {quoted}; fi'], timeout=10)
+    except RuntimeError:
+        return None
+    return int(size) if size.isdigit() else None
+
 def batch_operation(paths, operation, label):
     succeeded, errors = [], []
     for path in paths:
         try:
             operation(path)
             succeeded.append(path)
+        except Cancelled:
+            raise Cancelled(f'{label} annullato: {len(succeeded)} elementi completati su {len(paths)}. '
+                            'La copia interrotta è stata rimossa se non esisteva già.') from None
         except Exception as exc:
             errors.append(path + ': ' + str(exc))
     summary = f'{label}: {len(succeeded)} riusciti su {len(paths)}.'
@@ -1131,7 +1253,7 @@ def parse_listing(output):
     if len(parts) % 2:
         raise RuntimeError('Risposta del telefono non valida durante la lettura delle cartelle.')
     entries = []
-    for kind, name in zip(parts[::2], parts[1::2]):
+    for kind, name in zip(parts[::2], parts[1::2], strict=True):
         if kind not in ('d', 'f') or not name or '/' in name or name in ('.', '..'):
             raise RuntimeError('Voce non valida ricevuta dal telefono.')
         if '\n' in name or '\r' in name:
@@ -1167,7 +1289,7 @@ Bluetooth: abilita il Bluetooth sui due dispositivi. Apri Gestisci Bluetooth, as
 
 Schermo: installa una versione aggiornata di scrcpy dalla pagina ufficiale https://github.com/Genymobile/scrcpy/blob/master/doc/linux.md e rendi il comando scrcpy disponibile nel PATH. La versione di Ubuntu 24.04 può essere troppo vecchia per telefoni recenti. Il pacchetto non scarica eseguibili automaticamente.
 
-File: il browser permette Scarica sul PC, Nuova cartella, Rinomina, Sposta in e Cancella. La cancellazione è definitiva e include il contenuto delle cartelle, con conferma. Invia copia un file nella cartella scelta sul telefono. Ricevi copia un file o una cartella dal percorso indicato. Per invio, la destinazione deve essere una cartella esistente. Per cartelle grandi l'operazione può richiedere minuti.
+File: la scheda File mostra la memoria condivisa. Scarica sul PC e Invia al telefono copiano file e cartelle, con avanzamento e pulsante Annulla (una copia interrotta viene rimossa se non esisteva già). Nuova cartella, Rinomina, Sposta in e Cancella agiscono sul telefono; la cancellazione è definitiva e include il contenuto delle cartelle, con conferma. Le copie temporanee create per aprire o riprodurre un file vengono eliminate alla chiusura di UBUNDROID.
 
 Compatibilità prevista: Ubuntu 24.04 e 26.04, Python 3 e Tk di sistema, desktop X11/Wayland. Richiede una sessione grafica. Verifica reale sulle due versioni e con il tuo telefono ancora da eseguire.
 '''
@@ -1271,9 +1393,11 @@ class App(tk.Tk):
         self.minsize(820, 600)
         self.file_browser = None
         self.file_browser_serial = None
+        clean_opened_cache(older_than=24 * 3600)
         self.protocol('WM_DELETE_WINDOW', self.close_app)
         self.configure(background=PALETTE['bg'])
         self.events = queue.Queue()
+        self.cancel_event = threading.Event()
         self.busy = False
         self.devices = {}
         self.transports = {}
@@ -1348,8 +1472,6 @@ class App(tk.Tk):
         scrollbar.configure(command=self.info_result.yview)
         f = tabs['File']
         # The file workspace is embedded; separate dialogs are reserved for pickers.
-        self.path = ttk.Entry(f)
-        self.path.insert(0, '/sdcard/Download/')
         self.file_workspace = ttk.Frame(f)
         self.file_workspace.pack(fill='both', expand=True)
         self.file_placeholder = ttk.Label(self.file_workspace, text='Collega e autorizza un telefono USB / Wi-Fi per gestire i file.\nIl gestore si apre automaticamente quando il telefono è pronto.', wraplength=700)
@@ -1363,28 +1485,6 @@ class App(tk.Tk):
         ttk.Button(guided_actions, text='Riconnetti telefono…', command=lambda: self.open_wifi_wizard(reconnect=True)).pack(side='left')
         self.disconnect_button = ttk.Button(w, text='Disconnetti il dispositivo Wi-Fi selezionato', command=self.disconnect)
         self.disconnect_button.pack(anchor='w', pady=8)
-        advanced = ttk.LabelFrame(w, text='Configurazione manuale', padding=12)
-        advanced_toggle = ttk.Button(w, text='Mostra opzioni avanzate')
-        advanced_toggle.pack(anchor='w', pady=8)
-        def toggle_advanced():
-            if advanced.winfo_manager():
-                advanced.pack_forget()
-                advanced_toggle.configure(text='Mostra opzioni avanzate')
-            else:
-                advanced.pack(fill='x')
-                advanced_toggle.configure(text='Nascondi opzioni avanzate')
-        advanced_toggle.configure(command=toggle_advanced)
-        ttk.Label(advanced, text='1. Associazione (una tantum)', font=self.fonts['bold']).pack(anchor='w', pady=(14, 0))
-        pair_row = ttk.Frame(advanced)
-        pair_row.pack(anchor='w', fill='x')
-        self.pair_address = self.field(pair_row, 'IP:porta di associazione', side='left')
-        self.code = self.field(pair_row, 'Codice di associazione', secret=True, side='left', width=18)
-        ttk.Button(advanced, text='Associa', command=self.pair).pack(anchor='w', pady=6)
-        ttk.Label(advanced, text='2. Connessione', font=self.fonts['bold']).pack(anchor='w', pady=(14, 0))
-        self.address = self.field(advanced, 'IP:porta di connessione')
-        wifi_actions = ttk.Frame(advanced)
-        wifi_actions.pack(anchor='w', pady=6)
-        ttk.Button(wifi_actions, text='Collega via Wi-Fi', style='Accent.TButton', command=self.connect).pack(side='left', padx=(0, 8))
         b = tabs['Bluetooth']
         ttk.Label(b, text='Associazione e trasferimento file tramite Blueman', font=self.fonts['heading']).pack(anchor='w')
         ttk.Label(b, text='Bluetooth: associazione e invio/ricezione file tramite Blueman.\nIl destinatario si sceglie nella finestra Blueman e non nel menu superiore.\nCartelle, anteprime, informazioni e controllo schermo richiedono USB o Wi-Fi.', style='Muted.TLabel', justify='left').pack(anchor='w', pady=10)
@@ -1405,8 +1505,11 @@ class App(tk.Tk):
         status_label = ttk.Label(footer, textvariable=self.status, style='Page.TLabel', font=self.fonts['bold'], wraplength=800)
         status_label.pack(fill='x')
         footer.bind('<Configure>', lambda event: status_label.configure(wraplength=max(event.width - 48, 200)))
-        self.progress = ttk.Progressbar(footer, mode='indeterminate')
-        self.progress.pack(fill='x', pady=6)
+        progress_row = ttk.Frame(footer, style='Page.TFrame')
+        progress_row.pack(fill='x', pady=6)
+        self.progress = ttk.Progressbar(progress_row, mode='indeterminate')
+        self.progress.pack(side='left', fill='x', expand=True)
+        self.cancel_button = ttk.Button(progress_row, text='Annulla', style='Danger.TButton', command=self.cancel_task)
         log_frame = ttk.Frame(footer, style='Page.TFrame')
         log_frame.pack(fill='x')
         log_scroll = ttk.Scrollbar(log_frame)
@@ -1429,19 +1532,15 @@ class App(tk.Tk):
         self.log.configure(state='disabled')
         messagebox.showerror('UBUNDROID ' + VERSION, detail)
 
-    def field(self, parent, label, secret=False, side=None, width=36):
-        box = ttk.Frame(parent)
-        box.pack(anchor='w', pady=(8, 0), **({'side': side, 'padx': (0, 16)} if side else {}))
-        ttk.Label(box, text=label).pack(anchor='w')
-        entry = ttk.Entry(box, width=width, show='•' if secret else '')
-        entry.pack(anchor='w', pady=3)
-        return entry
-
-    def task(self, label, function, callback=None, on_error=None):
+    def task(self, label, function, callback=None, on_error=None, quiet=False, cancellable=False):
         if self.busy:
             messagebox.showinfo('Operazione in corso', 'Attendi che termini l’operazione corrente.')
             return
         self.busy = True
+        self.cancel_event.clear()
+        if cancellable:
+            self.cancel_button.configure(state='normal')
+            self.cancel_button.pack(side='right', padx=(10, 0))
         self.status.set(label + '… Attendi.')
         self.progress.start(12)
         self.info_button.configure(state='disabled')
@@ -1449,14 +1548,29 @@ class App(tk.Tk):
         def worker():
             try:
                 self.events.put((True, function(), callback))
+            except Cancelled as exc:
+                self.events.put((False, str(exc), None, on_error, 'cancelled'))
             except Exception as exc:
-                self.events.put((False, str(exc), None, on_error))
+                self.events.put((False, str(exc), None, on_error, quiet))
         threading.Thread(target=worker, daemon=True).start()
+
+    def report_progress(self, text):
+        """Thread-safe progress line for long transfers."""
+        self.events.put(('progress', text))
+
+    def cancel_task(self):
+        self.cancel_event.set()
+        self.cancel_button.configure(state='disabled')
+        self.status.set('Annullamento in corso… Attendi.')
 
     def poll(self):
         try:
             while True:
                 event = self.events.get_nowait()
+                if event[0] == 'progress':
+                    if self.busy:
+                        self.status.set(event[1])
+                    continue
                 if event[0] == 'devices':
                     _, generation, ok, output = event
                     self.device_probe_pending = False
@@ -1477,8 +1591,10 @@ class App(tk.Tk):
                     continue
                 ok, output, callback = event[:3]
                 error_callback = event[3] if len(event) > 3 else None
+                quiet = len(event) > 4 and event[4]
                 self.busy = False
                 self.progress.stop()
+                self.cancel_button.pack_forget()
                 self.info_button.configure(state='normal')
                 self.status.set('Operazione completata' if ok else 'Operazione non riuscita')
                 self.log.configure(state='normal')
@@ -1494,8 +1610,13 @@ class App(tk.Tk):
                 if not ok:
                     if error_callback:
                         error_callback(output)
-                    self.show_info('Operazione non riuscita: ' + output)
-                    messagebox.showerror('UBUNDROID', output)
+                    if quiet == 'cancelled':
+                        self.status.set(' '.join(str(output).split())[:200])
+                    elif quiet:
+                        # Minor failures (preview, folder listing) stay in the status line, without a modal dialog.
+                        self.status.set('Operazione non riuscita: ' + ' '.join(str(output).split())[:200])
+                    else:
+                        messagebox.showerror('UBUNDROID', output)
                 self.update_connection_ui()
         except queue.Empty:
             pass
@@ -1650,6 +1771,7 @@ class App(tk.Tk):
                 json.dump(data, stream)
         except OSError:
             pass
+        clean_opened_cache()
         self.destroy()
 
     def info(self):
@@ -1735,10 +1857,6 @@ class App(tk.Tk):
             return
         self.screen_hint.set('')
         self.guarded(lambda: self.launch(['scrcpy', '-s', self.serial()]))
-
-    def set_phone_path(self, path):
-        self.path.delete(0, 'end')
-        self.path.insert(0, path)
 
     def browse_phone(self, on_pick=None, picker_folders_only=False, initial_path="/sdcard"):
         def start():
@@ -1845,10 +1963,10 @@ class App(tk.Tk):
                     image = preview_state['image'] if preview_state['path'] == path else None
                     show_image_popup(self, image, posixpath.basename(path), paths=paths, current_path=path,
                                      loader=lambda path: read_phone_file_preview(serial, path),
-                                     opener=lambda path: open_phone_file(serial, path),
+                                     opener=lambda path: open_phone_file(serial, path, self.cancel_event, self.report_progress),
                                      deleter=lambda path: delete_phone_file(serial, path), on_deleted=viewer_deleted,
                                      task_runner=self.task, can_operate=lambda: not self.busy,
-                                     media_loader=lambda path: cache_phone_file(serial, path))
+                                     media_loader=lambda path: cache_phone_file(serial, path, self.cancel_event, self.report_progress))
                 popup_button = ttk.Button(zoom_controls, text='Apri file in finestra…', style='Filter.TButton', command=open_image_popup, state='disabled')
                 popup_button.pack(anchor='w', pady=(4, 0))
                 canvas.bind('<Configure>', draw_preview)
@@ -2028,7 +2146,6 @@ class App(tk.Tk):
                 state['date_error'] = False
                 state['fetched'] = False
                 state['generation'] += 1
-                generation = state['generation']
                 current.set(path)
                 if not picker_folders_only:
                     preview_state['image'] = None
@@ -2065,7 +2182,7 @@ class App(tk.Tk):
                     if dialog.winfo_exists():
                         state['loaded'] = False
                         note.set('Lettura non riuscita. Premi Riprova o scegli un’altra cartella.')
-                self.task('Lettura cartella del telefono', fetch, filled, on_error=failed)
+                self.task('Lettura cartella del telefono', fetch, filled, on_error=failed, quiet=True)
             def selected():
                 keys = tree.selection()
                 return state['entries'].get(keys[0]) if keys else None
@@ -2089,10 +2206,7 @@ class App(tk.Tk):
                         return
                     path = posixpath.join(path, item[1])
                 dialog.destroy()
-                if on_pick:
-                    on_pick(path)
-                else:
-                    self.set_phone_path(path)
+                on_pick(path)
             def ready():
                 if self.busy or not state['loaded']:
                     note.set('Operazione in corso… Attendi il completamento e riprova.')
@@ -2184,14 +2298,30 @@ class App(tk.Tk):
                 if not messagebox.askokcancel('Scarica sul PC', f'Copiare {len(paths)} elementi in:\n{destination}\n\nEventuali file omonimi possono essere sovrascritti.', parent=dialog):
                     return
                 def copy():
-                    result = batch_operation(paths, lambda path: run(['adb', '-s', serial, 'pull', path, destination], timeout=3600), 'Download')
+                    position = [0]
+                    def pull_one(path):
+                        position[0] += 1
+                        name = posixpath.basename(path)
+                        target = os.path.join(destination, name)
+                        existed = os.path.lexists(target)
+                        total = remote_file_size(serial, path)
+                        count, index = len(paths), position[0]
+                        def tick():
+                            self.report_progress(progress_text('Download', index, count, name, local_size(target), total))
+                        try:
+                            run_cancellable(['adb', '-s', serial, 'pull', path, destination], self.cancel_event, on_tick=tick)
+                        except Cancelled:
+                            if not existed:
+                                remove_local(target)
+                            raise
+                    result = batch_operation(paths, pull_one, 'Download')
                     return result + '\nCartella sul PC: ' + destination
                 def downloaded(output):
                     if dialog.winfo_exists():
                         note.set(output.replace('\n', ' • '))
                         messagebox.showinfo('Download completato', output, parent=dialog)
                 note.set('Download sul PC in corso… Attendi.')
-                self.task('Download sul PC', copy, downloaded, on_error=operation_failed)
+                self.task('Download sul PC', copy, downloaded, on_error=operation_failed, cancellable=True)
             def upload():
                 if not ready():
                     return
@@ -2204,10 +2334,27 @@ class App(tk.Tk):
                     target = posixpath.join(folder, os.path.basename(source))
                     def copy():
                         run(['adb', '-s', serial, 'shell', 'test -d ' + shlex.quote(folder)], timeout=10)
-                        run(['adb', '-s', serial, 'push', source, folder + '/'], timeout=3600)
+                        try:
+                            existed = run(['adb', '-s', serial, 'shell', f'test -e {shlex.quote(target)} && echo si || echo no'], timeout=10) == 'si'
+                        except RuntimeError:
+                            existed = True  # unknown: never delete anything on cancel
+                        total = os.path.getsize(source)
+                        name = os.path.basename(source)
+                        def tick():
+                            done = remote_file_size(serial, target) or 0
+                            self.report_progress(progress_text('Invio', 1, 1, name, done, total))
+                        try:
+                            run_cancellable(['adb', '-s', serial, 'push', source, folder + '/'], self.cancel_event, on_tick=tick, interval=2)
+                        except Cancelled:
+                            if not existed:
+                                try:
+                                    run(['adb', '-s', serial, 'shell', 'rm -f ' + shlex.quote(target)], timeout=10)
+                                except RuntimeError:
+                                    pass
+                            raise Cancelled('Invio annullato. Il file parziale sul telefono è stato rimosso se non esisteva già.') from None
                         return 'File inviato sul telefono:\n' + target
                     if messagebox.askokcancel('Invia file al telefono', 'Destinazione:\n' + target + '\n\nUn file omonimo può essere sovrascritto. Procedere?', parent=dialog):
-                        self.task('Invio file', copy, completed, on_error=operation_failed)
+                        self.task('Invio file', copy, completed, on_error=operation_failed, cancellable=True)
                 self.browse_phone(on_pick=picked, picker_folders_only=True, initial_path=current.get())
             def preview():
                 if not dialog.winfo_exists():
@@ -2225,13 +2372,7 @@ class App(tk.Tk):
                 holder = {}
                 generation = state['generation']
                 def fetch_image():
-                    size_text = run(['adb', '-s', serial, 'shell', shlex.join(['stat', '-c', '%s', path])], timeout=10)
-                    if not size_text.isdigit() or int(size_text) > 40 * 1024 * 1024:
-                        raise RuntimeError('Anteprima non disponibile: file superiore a 40 MB o dimensione non leggibile.')
-                    with tempfile.TemporaryDirectory(prefix='ubundroid-preview-') as directory:
-                        local = os.path.join(directory, 'image')
-                        run(['adb', '-s', serial, 'pull', path, local], timeout=60)
-                        holder['image'] = load_preview(local)
+                    holder['image'] = read_phone_image(serial, path)
                     return 'Anteprima pronta: ' + posixpath.basename(path)
                 def shown(_):
                     if dialog.winfo_exists() and generation == state['generation'] and len(tree.selection()) == 1 and selected() is not None and posixpath.join(current.get(), selected()[1]) == path:
@@ -2257,7 +2398,7 @@ class App(tk.Tk):
                 zoom_slider.configure(state='disabled')
                 popup_button.configure(state='disabled')
                 fit_button.configure(state='disabled')
-                self.task('Caricamento anteprima', fetch_image, shown, on_error=preview_failed)
+                self.task('Caricamento anteprima', fetch_image, shown, on_error=preview_failed, quiet=True)
             def auto_preview(_=None):
                 if picker_folders_only or not dialog.winfo_exists():
                     return
@@ -2293,23 +2434,16 @@ class App(tk.Tk):
                 preview_state['timer'] = self.after(400, attempt)
             if not picker_folders_only:
                 actions = ttk.Frame(bottom, padding=6)
-                if embedded:
-                    actions.pack(fill='x')
-                else:
-                    actions.pack(fill='x', before=buttons)
-                if embedded:
-                    transfers = ttk.Frame(actions)
-                    transfers.pack(fill='x', pady=(0, 4))
-                    ttk.Label(transfers, text='Trasferimento', width=16, font=self.fonts['bold']).pack(side='left')
-                    ttk.Button(transfers, text='Invia al telefono…', style='Filter.TButton', command=upload).pack(side='left', padx=(0, 5))
-                    ttk.Button(transfers, text='Scarica sul PC…', style='Filter.TButton', command=download).pack(side='left', padx=(0, 5))
-                    ttk.Button(transfers, text='Ingrandisci finestra', style='Filter.TButton', command=self.maximize_window).pack(side='right')
-                    editing = ttk.Frame(actions)
-                    editing.pack(fill='x')
-                    ttk.Label(editing, text='File e cartelle', width=16, font=self.fonts['bold']).pack(side='left')
-                else:
-                    editing = actions
-                    ttk.Button(editing, text='Scarica sul PC…', style='Filter.TButton', command=download).pack(side='left', padx=(0, 5))
+                actions.pack(fill='x')
+                transfers = ttk.Frame(actions)
+                transfers.pack(fill='x', pady=(0, 4))
+                ttk.Label(transfers, text='Trasferimento', width=16, font=self.fonts['bold']).pack(side='left')
+                ttk.Button(transfers, text='Invia al telefono…', style='Filter.TButton', command=upload).pack(side='left', padx=(0, 5))
+                ttk.Button(transfers, text='Scarica sul PC…', style='Filter.TButton', command=download).pack(side='left', padx=(0, 5))
+                ttk.Button(transfers, text='Ingrandisci finestra', style='Filter.TButton', command=self.maximize_window).pack(side='right')
+                editing = ttk.Frame(actions)
+                editing.pack(fill='x')
+                ttk.Label(editing, text='File e cartelle', width=16, font=self.fonts['bold']).pack(side='left')
                 ttk.Button(editing, text='Apri file…', command=open_image_popup, style='Filter.TButton').pack(side='left', padx=(0, 5))
                 for title, command in [('Nuova cartella', new_folder), ('Rinomina', rename), ('Sposta in…', move), ('Cancella', delete)]:
                     ttk.Button(editing, text=title, command=command, style='Danger.TButton' if title == 'Cancella' else 'Filter.TButton').pack(side='left', padx=(0, 5))
@@ -2338,11 +2472,8 @@ class App(tk.Tk):
             ttk.Button(toolbar, text='Aggiorna cartella' if embedded else 'Riprova', style='Filter.TButton', command=lambda: load(current.get())).pack(side='left', padx=6)
             if not picker_folders_only:
                 ttk.Button(toolbar, text='Seleziona tutto', style='Filter.TButton', command=lambda: tree.selection_set(tree.get_children())).pack(side='left', padx=4)
-                if not embedded:
-                    ttk.Button(toolbar, text='Anteprima', command=preview).pack(side='left', padx=4)
-                if embedded:
-                    preview_toggle = ttk.Button(toolbar, text='Nascondi anteprima', style='Filter.TButton', command=toggle_preview)
-                    preview_toggle.pack(side='left', padx=4)
+                preview_toggle = ttk.Button(toolbar, text='Nascondi anteprima', style='Filter.TButton', command=toggle_preview)
+                preview_toggle.pack(side='left', padx=4)
 
             if not embedded:
                 ttk.Button(buttons, text='Usa questa cartella' if picker_folders_only else 'Usa cartella corrente per invio', command=lambda: (tree.selection_remove(*tree.selection()), choose(True))).pack(side='left')
@@ -2357,31 +2488,6 @@ class App(tk.Tk):
             if not picker_folders_only:
                 tree.bind('<<TreeviewSelect>>', auto_preview)
             load(initial_path)
-        self.guarded(start)
-
-    def push(self):
-        def start():
-            serial, path = self.serial(), remote_path(self.path.get())
-            source = filedialog.askopenfilename(title='File da inviare')
-            if source:
-                def copy():
-                    try:
-                        run(['adb', '-s', serial, 'shell', 'test -d ' + shlex.quote(path)], timeout=10)
-                    except RuntimeError as exc:
-                        raise RuntimeError('La cartella ' + path + ' non esiste sul telefono. Scegline una esistente (per esempio /sdcard/Download/).') from exc
-                    output = run(['adb', '-s', serial, 'push', source, path + '/'], timeout=3600)
-                    target = posixpath.join(path, os.path.basename(source))
-                    run(['adb', '-s', serial, 'shell', 'test -f ' + shlex.quote(target)], timeout=10)
-                    return 'File copiato sul telefono:\n' + target + '\n\n' + output
-                self.task('Invio file', copy, lambda output: messagebox.showinfo('Invio completato', output.split('\n\n')[0]))
-        self.guarded(start)
-
-    def pull(self):
-        def start():
-            serial, path = self.serial(), remote_path(self.path.get())
-            destination = filedialog.askdirectory(title='Cartella sul PC')
-            if destination and messagebox.askokcancel('Ricezione', 'I file con lo stesso nome nella destinazione possono essere sovrascritti. Procedere?'):
-                self.task('Ricezione file', lambda: run(['adb', '-s', serial, 'pull', path, destination], timeout=3600))
         self.guarded(start)
 
     def open_wifi_wizard(self, reconnect=False):
@@ -2568,24 +2674,6 @@ class App(tk.Tk):
                 json.dump(data,stream)
         except OSError:
             pass
-
-    def pair(self):
-        def start():
-            address, code = endpoint(self.pair_address.get()), self.code.get().strip()
-            if not re.fullmatch(r'\d{6}', code):
-                raise ValueError('Il codice deve contenere 6 cifre.')
-            self.code.delete(0, 'end')
-            self.task('Associazione Wi-Fi', lambda: check_pair_output(run(['adb', 'pair', address], input_text=code + '\n')))
-        self.guarded(start)
-
-    def connect(self):
-        def start():
-            address = endpoint(self.address.get())
-            def connect_device():
-                output = run(['adb', 'connect', address])
-                return check_connect_output(output)
-            self.task('Connessione Wi-Fi', connect_device, lambda _: self.refresh())
-        self.guarded(start)
 
     def disconnect(self):
         def start():

@@ -1,13 +1,18 @@
-# Pubblicare UBUNDROID su GitHub
+# Pubblicare una versione
 
-Repository dedicato: https://github.com/pasqualinodemarco-create/ubundroid. Il primo caricamento avviene tramite pull request; il pacchetto desktop è incluso nella cartella packages.
+Il pacchetto `.deb` non si versiona nel repository: è un allegato della Release, costruito da GitHub Actions.
 
-1. Creare o scegliere il repository `ubundroid` nel proprio account. Scegliere esplicitamente se pubblico o privato.
-2. Inserire nel repository il contenuto della cartella `repository` di questo archivio, mantenendo `desktop/` e `companion/`.
-3. Pubblicare il commit iniziale sul ramo principale.
-4. Creare una Release con tag `v0.1.0-beta31`, sul commit contenente questi sorgenti.
-5. Usare `docs/RELEASE-v0.1.0-beta31.md` come descrizione e segnare **Pre-release**.
-6. Allegare `ubundroid_0.1.0-beta31_all.deb` e `SHA256SUMS`, disponibili nella cartella `release-assets` accanto a `repository`.
+1. Aggiornare `VERSION` in `desktop/ubundroid.py` e le note in `docs/RELEASE-v<versione>.md`.
+2. Verificare che i test passino (workflow **CI** sul ramo `main`).
+3. Creare e pubblicare il tag, per esempio:
 
-Per la prima importazione il pacchetto beta31 è disponibile anche in `packages/`. Per le versioni future preferire allegati alle Release, evitando di accumulare pacchetti nella cronologia Git.
-Non caricare APK come pronto all’uso finché il prototipo Android non è stato compilato e verificato.
+   ```bash
+   git tag v0.1.0-beta32
+   git push origin v0.1.0-beta32
+   ```
+
+4. Il workflow costruisce `ubundroid_<versione>_all.deb`, calcola `SHA256SUMS` e crea una **Pre-release**
+   usando `docs/RELEASE-v<versione>.md` come descrizione.
+5. Controllare la Release su GitHub e, se tutto è corretto, togliere il segno Pre-release solo dopo la verifica su hardware reale.
+
+Non allegare APK finché l’app Android non è stata compilata e verificata (vedi il branch `archive/companion-android`).

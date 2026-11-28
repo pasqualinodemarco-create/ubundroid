@@ -15,7 +15,7 @@ class ExternalTests(unittest.TestCase):
         self.assertEqual(event[:2], ('external', True))
 
     def test_external_exit_does_not_finish_adb_task(self):
-        app = SimpleNamespace(update_connection_ui=Mock(), busy=True, status=Mock(), progress=Mock(), info_button=Mock(), events=queue.Queue(), log=Mock(), after=Mock(), poll=Mock())
+        app = SimpleNamespace(update_connection_ui=Mock(), busy=True, status=Mock(), progress=Mock(),cancel_button=Mock(), info_button=Mock(), events=queue.Queue(), log=Mock(), after=Mock(), poll=Mock())
         app.events.put(('external', True, 'Blueman chiuso'))
         App.poll(app)
         self.assertTrue(app.busy)
@@ -25,7 +25,7 @@ class ExternalTests(unittest.TestCase):
         app.after.assert_called_once_with(100, app.poll)
 
     def test_external_failure_visible_without_releasing_adb(self):
-        app = SimpleNamespace(update_connection_ui=Mock(), busy=True, status=Mock(), progress=Mock(), info_button=Mock(), events=queue.Queue(), log=Mock(), after=Mock(), poll=Mock())
+        app = SimpleNamespace(update_connection_ui=Mock(), busy=True, status=Mock(), progress=Mock(),cancel_button=Mock(), info_button=Mock(), events=queue.Queue(), log=Mock(), after=Mock(), poll=Mock())
         app.events.put(('external', False, 'Errore Blueman'))
         with patch('ubundroid.messagebox.showerror') as error:
             App.poll(app)
