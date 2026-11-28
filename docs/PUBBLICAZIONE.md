@@ -7,12 +7,13 @@ Il pacchetto `.deb` non si versiona nel repository: è un allegato della Release
 3. Creare e pubblicare il tag, per esempio:
 
    ```bash
-   git tag v0.1.0-beta32
-   git push origin v0.1.0-beta32
+   git tag v1.0.0
+   git push origin v1.0.0
    ```
 
-4. Il workflow costruisce `ubundroid_<versione>_all.deb`, calcola `SHA256SUMS` e crea una **Pre-release**
-   usando `docs/RELEASE-v<versione>.md` come descrizione.
-5. Controllare la Release su GitHub e, se tutto è corretto, togliere il segno Pre-release solo dopo la verifica su hardware reale.
+4. Il workflow costruisce `ubundroid_<versione>_all.deb`, calcola `SHA256SUMS` e crea la Release usando
+   `docs/RELEASE-v<versione>.md` come descrizione. I tag con `beta` o `rc` nel nome diventano **Pre-release**,
+   gli altri Release stabili.
+5. Controllare la Release su GitHub.
 
 Non allegare APK finché l’app Android non è stata compilata e verificata (vedi il branch `archive/companion-android`).

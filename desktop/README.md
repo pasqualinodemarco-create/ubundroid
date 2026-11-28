@@ -1,4 +1,4 @@
-# UBUNDROID — 0.1.0-beta32
+# UBUNDROID — 1.0.0
 
 Interfaccia italiana per collegare uno smartphone Android al desktop Ubuntu.
 Compatibilità progettata per Ubuntu 24.04 e 26.04; pacchetto indipendente
@@ -10,7 +10,7 @@ Apri il terminale nella cartella contenente il pacchetto:
 
 ```sh
 sudo apt update
-sudo apt install ./ubundroid_0.1.0-beta32_all.deb
+sudo apt install ./ubundroid_1.0.0_all.deb
 ubundroid
 ```
 
@@ -71,7 +71,7 @@ https://github.com/blueman-project/blueman
 
 Licenza MIT per questo progetto; ADB, Blueman e scrcpy mantengono le loro licenze.
 
-## Novità beta32
+## Novità 1.0.0 (prima versione stabile)
 
 - Download, invio e copie per aprire o riprodurre un file mostrano l'avanzamento
   e si possono annullare; le copie interrotte vengono rimosse se non esistevano già.

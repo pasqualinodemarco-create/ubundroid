@@ -1,8 +1,8 @@
-# UBUNDROID 0.1.0-beta32
+# UBUNDROID 1.0.0
 
-Release preliminare per Ubuntu, da contrassegnare **Pre-release** su GitHub.
+Prima versione stabile per Ubuntu 24.04 e 26.04.
 
-## Novità
+## Novità rispetto alla beta31
 
 - Download, invio e copie per aprire o riprodurre un file mostrano l’avanzamento e si possono annullare; le copie interrotte vengono rimosse se non esistevano già.
 - Le copie temporanee sul PC vengono eliminate alla chiusura dell’app.
@@ -13,16 +13,15 @@ Release preliminare per Ubuntu, da contrassegnare **Pre-release** su GitHub.
 
 ## Installazione
 
-Scaricare il file `.deb` e `SHA256SUMS` allegati, poi:
-
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
-sudo apt install ./ubundroid_0.1.0-beta32_all.deb
+sudo apt install ./ubundroid_1.0.0_all.deb
 ```
 
-## Verifica e limiti
+## Limiti noti
 
-147 test desktop automatici. Il lettore GStreamer e la UI sono verificati tramite sostituti simulati;
-annullamento e avanzamento anche con un adb simulato. La resa video/audio sul desktop reale,
-i trasferimenti annullabili sul telefono e la compatibilità Ubuntu24.04/26.04 devono essere confermati.
-Il video viene copiato sul PC prima della riproduzione. I documenti non renderizzabili internamente si aprono con Ubuntu.
+- 147 test automatici, molti con componenti simulati: non certificano la resa audio/video né la grafica sul desktop reale.
+- La riproduzione video usa X11/XWayland (`ximagesink`): da confermare su Ubuntu 26.04. In caso di problemi usare «Apri con Ubuntu».
+- Il video viene copiato sul PC prima della riproduzione.
+- Rinomina e spostamento usano `mv -T` della shell di Android: da confermare sui telefoni più vecchi.
+- Prove su telefono svolte con Motorola moto g84 5G, Android15.

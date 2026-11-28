@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""UBUNDROID 0.1.0 beta — Ubuntu desktop frontend."""
+"""UBUNDROID — Ubuntu desktop frontend for Android phones."""
 from datetime import datetime, date
 import calendar
 import math
@@ -27,7 +27,7 @@ try:  # Facoltativo: con python3-pillow-heif anche le foto HEIC/HEIF hanno l'ant
 except Exception:
     HEIF_SUPPORTED = False
 
-VERSION = '0.1.0-beta32'
+VERSION = '1.0.0'
 
 FILE_CATEGORIES = {
     'Immagini': {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.heic', '.heif', '.avif', '.tif', '.tiff', '.svg', '.dng', '.raw'},

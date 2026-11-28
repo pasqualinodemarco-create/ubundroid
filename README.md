@@ -3,8 +3,8 @@
 Interfaccia desktop italiana per collegare uno smartphone Android a Ubuntu.
 Progetto di **Pasqualino De Marco**.
 
-**Desktop: 0.1.0-beta32.** Compatibilità prevista con Ubuntu 24.04 e 26.04.
-Versione beta: le funzioni multimediali devono ancora essere confermate su hardware reale.
+**Desktop: 1.0.0.** Per Ubuntu 24.04 e 26.04.
+Limiti noti nella sezione «Stato delle verifiche».
 
 ## Funzioni desktop
 
@@ -28,7 +28,7 @@ Scarica `ubundroid_<versione>_all.deb` e `SHA256SUMS` dalla pagina [Releases](..
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
-sudo apt install ./ubundroid_0.1.0-beta32_all.deb
+sudo apt install ./ubundroid_1.0.0_all.deb
 ubundroid
 ```
 
@@ -67,7 +67,7 @@ La suite desktop comprende 147 test automatici, eseguiti anche su GitHub Actions
 Molti test UI e multimediali usano componenti simulati: il loro superamento non certifica riproduzione audio/video,
 interfaccia grafica o compatibilità hardware sulle due versioni Ubuntu.
 Le prove precedenti del progetto sono state svolte con Motorola moto g84 5G, Android15.
-Le novità della beta32 (annullamento e avanzamento dei trasferimenti) sono verificate con test e con un adb simulato, non ancora sul telefono.
+Annullamento e avanzamento dei trasferimenti (novità della 1.0.0) sono verificati con test e con un adb simulato; la riproduzione video usa X11/XWayland e va confermata su Ubuntu 26.04.
 
 ## Contribuire
 

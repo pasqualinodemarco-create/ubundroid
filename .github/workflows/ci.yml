@@ -46,11 +46,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: ubundroid-deb
-      - name: Pre-release
+      - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="docs/RELEASE-${GITHUB_REF_NAME}.md"
           [ -f "$notes" ] || { echo "Manca $notes" >&2; exit 1; }
-          gh release create "$GITHUB_REF_NAME" --prerelease --title "UBUNDROID ${GITHUB_REF_NAME#v}" \
+          flag=""
+          case "$GITHUB_REF_NAME" in *beta*|*rc*) flag="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" $flag --title "UBUNDROID ${GITHUB_REF_NAME#v}" \
             --notes-file "$notes" ubundroid_*_all.deb SHA256SUMS
